@@ -1,6 +1,13 @@
 {
   "version": 2,
   "skills": {
+    "find-skills": {
+      "source": "vercel-labs/skills",
+      "commit": "7887433f15139bd89e23094bcdbda0642805b16b",
+      "sourceType": "github",
+      "skillPath": "skills/find-skills/SKILL.md",
+      "computedHash": "7bc223e2aafbdbf6e50ea243ba6ef67fe432bb069ab439fea0390795dac0bf7f"
+    },
     "ponytail": {
       "source": "DietrichGebert/ponytail",
       "commit": "ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10",
