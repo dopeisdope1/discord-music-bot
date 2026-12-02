@@ -20,6 +20,20 @@ JOURNAL=${AUTODEPLOY_LOG:-/var/log/autodeploy-bot.log}
 
 dire() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 
+# Nom de l'app pm2 : si AUTODEPLOY_APP n'est pas fixé, on prend celui qui
+# existe vraiment (la note de déploiement dit `discord-music-bot`, le défaut
+# historique est `discord-bot`). Un nom faux faisait échouer `pm2 restart`
+# APRÈS le git reset, et plus rien ne le réessayait.
+if [ -z "${AUTODEPLOY_APP:-}" ]; then
+  for n in discord-music-bot discord-bot; do
+    if pm2 describe "$n" >/dev/null 2>&1; then APP=$n; break; fi
+  done
+fi
+
+etat() {
+  pm2 jlist 2>/dev/null | APP="$APP" node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const a=JSON.parse(d).find(x=>x.name===process.env.APP);console.log(a?a.pm2_env.status:"absent")}catch{console.log("illisible")}})'
+}
+
 # Toutes les MINUTES : c'est le plus court que cron accepte. Le script sort
 # immédiatement quand rien n'a bougé (un `git fetch` sur ce dépôt ne coûte que
 # quelques kilo-octets), donc la fréquence ne pèse ni sur le droplet ni sur le
@@ -66,6 +80,18 @@ if crontab -l 2>/dev/null | grep -q "autodeploy.sh"; then
   fi
 fi
 
+# Filet de sécurité : un bot arrêté ou en erreur est relancé même sans nouveau
+# commit (avant, un redémarrage raté restait raté tant que main ne bougeait pas).
+case "$(etat)" in
+  stopped|errored)
+    dire "Le bot est $(etat) — relance."
+    pm2 restart "$APP" --update-env >/dev/null 2>&1 || dire "relance échouée"
+    ;;
+  absent)
+    dire "Aucune app pm2 nommée $APP — rien à relancer."
+    ;;
+esac
+
 git fetch --quiet origin "$BRANCHE" || { dire "git fetch a échoué (réseau ?)"; exit 0; }
 AVANT=$(git rev-parse HEAD)
 CIBLE=$(git rev-parse "origin/$BRANCHE")
@@ -89,9 +115,6 @@ pm2 restart "$APP" --update-env >/dev/null 2>&1 || { dire "pm2 restart a échou�
 # première ligne d'index.js apparaîtrait "online" une fraction de seconde.
 sleep 12
 
-etat() {
-  pm2 jlist 2>/dev/null | APP="$APP" node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const a=JSON.parse(d).find(x=>x.name===process.env.APP);console.log(a?a.pm2_env.status:"absent")}catch{console.log("illisible")}})'
-}
 STATUT=$(etat)
 
 if [ "$STATUT" = "online" ]; then
