@@ -756,6 +756,8 @@ require("./utils/apiServer")(client, {
   statsStore: statsStoreZinki,
   statsMetrics: ZINKI_STATS_METRICS, systems: ZINKI_SYSTEMS,
 });
+// Réponses automatiques aux quiz (inactif sans QUIZ_BOT_ID/QUIZ_OWNER_ID/ANTHROPIC_API_KEY) — voir utils/quizSetup.js.
+require("./utils/quizSetup")(client);
 client.login(process.env.DISCORD_TOKEN).catch((err) => {
   console.error("[bot] connexion à Discord impossible :", err.message);
   process.exit(1);
