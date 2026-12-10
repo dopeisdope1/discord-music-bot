@@ -111,6 +111,11 @@ if ! git diff --quiet "$AVANT" "$CIBLE" -- package.json package-lock.json; then
 fi
 
 pm2 restart "$APP" --update-env >/dev/null 2>&1 || { dire "pm2 restart a échoué"; exit 1; }
+# Bot confession (confession-bot.js) : même code, autre app pm2. Ignoré s'il
+# n'a pas été créé sur ce VPS.
+if pm2 describe confession-bot >/dev/null 2>&1; then
+  pm2 restart confession-bot --update-env >/dev/null 2>&1 || dire "pm2 restart confession-bot a échoué"
+fi
 # Laisse un plantage au démarrage se manifester : un process qui meurt à la
 # première ligne d'index.js apparaîtrait "online" une fraction de seconde.
 sleep 12

@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "node index.js",
     "start": "node index.js",
+    "start:confession": "node confession-bot.js",
     "build": "node -e \"console.log('Discord bot build ready')\"",
     "deploy": "node deploy-commands.js",
     "test:command-routing": "node scripts/test-command-routing.js"

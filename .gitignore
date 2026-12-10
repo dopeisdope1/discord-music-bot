@@ -57,3 +57,6 @@ Thumbs.db
 data/
 graphify-out/cache/
 graphify-out/graph.html
+
+# Données du bot confession
+data-confession/
