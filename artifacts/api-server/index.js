@@ -756,6 +756,15 @@ require("./utils/apiServer")(client, {
   statsStore: statsStoreZinki,
   statsMetrics: ZINKI_STATS_METRICS, systems: ZINKI_SYSTEMS,
 });
+// Bot de statistiques (préfixe s?) : ne démarre que si son token est fourni.
+if (process.env.STATBOT_TOKEN) {
+  try {
+    require("./statbot").start(process.env.STATBOT_TOKEN);
+  } catch (err) {
+    console.error("[statbot] démarrage impossible :", err);
+  }
+}
+
 client.login(process.env.DISCORD_TOKEN).catch((err) => {
   console.error("[bot] connexion à Discord impossible :", err.message);
   process.exit(1);
