@@ -11,7 +11,7 @@ ROOT = Path(__file__).parent
 @dataclass(frozen=True)
 class Config:
     prefix: str = "+"
-    optin_role: str | int = "Annonces"
+    optin_role: str | int = ""  # aucun nom imposé : voir config.toml
     allowed_user_ids: frozenset[int] = frozenset()
     workers: int = 10
     requests_per_second: int = 45
@@ -31,7 +31,7 @@ def load_config(path: Path = ROOT / "config.toml") -> Config:
         data = tomllib.load(f)
     config = Config(
         prefix=data.get("prefix", "+"),
-        optin_role=data.get("optin_role", "Annonces"),
+        optin_role=data.get("optin_role", ""),
         allowed_user_ids=frozenset(int(i) for i in data.get("allowed_user_ids", [])),
         workers=max(1, int(data.get("workers", 10))),
         requests_per_second=min(50, max(1, int(data.get("requests_per_second", 45)))),
@@ -40,8 +40,8 @@ def load_config(path: Path = ROOT / "config.toml") -> Config:
     )
     if config.auto_role == config.optin_role:
         raise ValueError("config.toml : 'auto_role' et 'optin_role' doivent être différents.")
-    if not config.prefix or not config.optin_role or not config.auto_role:
-        raise ValueError("config.toml : 'prefix', 'optin_role' et 'auto_role' ne peuvent pas être vides.")
+    if not config.prefix or not config.auto_role:
+        raise ValueError("config.toml : 'prefix' et 'auto_role' ne peuvent pas être vides.")
     return config
 
 

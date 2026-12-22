@@ -51,7 +51,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
-        self.cog = DmAll(Config(), self.dir)
+        self.cog = DmAll(Config(optin_role="Annonces"), self.dir)
 
     async def campaign(self, members, message="x", **options):
         report, journal = Report(), Journal(self.dir, 5, message)
@@ -105,7 +105,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.cog.stop_event)
 
     async def test_refused(self):
-        for config, admin in ((Config(), False), (Config(allowed_user_ids=frozenset({99})), True)):
+        for config, admin in ((Config(optin_role="Annonces"), False), (Config(optin_role="Annonces", allowed_user_ids=frozenset({99})), True)):
             m = member(1)
             ctx = context([m], admin=admin)
             await call(DmAll(config, self.dir), ctx, "salut")
@@ -154,6 +154,13 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         members = [member(i, error=http_error(0, status=400)) for i in range(8)]
         report = await self.campaign(members, workers=1)
         self.assertEqual(report.failed, 5)
+
+    async def test_no_consent_role_sends_nothing(self):
+        m = member(1)
+        ctx = context([m])
+        await call(DmAll(Config(), self.dir), ctx, "salut")
+        m.send.assert_not_awaited()
+        self.assertIn("Aucun rôle d'accord", replies(ctx))
 
     async def test_three_stages_are_counted(self):
         shown = AsyncMock()
@@ -231,7 +238,7 @@ class RoleTests(unittest.IsolatedAsyncioTestCase):
     async def test_refuses_dangerous_or_consent_role(self):
         for role, wanted in ((orga_role(permissions=8), "DMALL"), (orga_role(assignable=False), "DMALL"),
                              (None, ROLE.id)):
-            self.cog = AutoRole(Config(auto_role=wanted), self.dir)
+            self.cog = AutoRole(Config(optin_role="Annonces", auto_role=wanted), self.dir)
             m = human(1)
             ctx = self.context([m], roles=[role] if role else [])
             ctx.guild.get_role = lambda i: ROLE
@@ -243,7 +250,7 @@ class RoleTests(unittest.IsolatedAsyncioTestCase):
         remember_auto_role(self.dir, ROLE.id)
         m = member(1)
         ctx = context([m])
-        await call(DmAll(Config(), self.dir), ctx, "salut")
+        await call(DmAll(Config(optin_role="Annonces"), self.dir), ctx, "salut")
         m.send.assert_not_awaited()
         self.assertIn("aucun accord", replies(ctx))
 

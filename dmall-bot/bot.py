@@ -40,6 +40,8 @@ class DmAll(commands.Cog):
             return await ctx.reply("Une campagne est déjà en cours.")
         if len(message) > 2000:
             return await ctx.reply("Message trop long (2000 caractères maximum).")
+        if not self.config.optin_role:
+            return await ctx.reply("Aucun rôle d'accord défini (`optin_role` dans config.toml).")
         role = find_role(ctx.guild, self.config.optin_role)
         if role is None or role.is_default():
             return await ctx.reply(

@@ -1,6 +1,6 @@
 # Bot DMALL
 
-`+dmall <message>` envoie le message en MP aux membres qui ont le rôle d'inscription (au choix, `Annonces` par défaut).
+`+dmall <message>` envoie le message en MP aux membres qui ont le rôle d'inscription (au choix, `optin_role` dans `config.toml`).
 `+dmall stop` interrompt la campagne. Réservé aux administrateurs.
 
 ## Rôle d'organisation (`+dmrole`)
