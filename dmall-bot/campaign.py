@@ -119,7 +119,7 @@ class Pacer:
 
 async def run_campaign(
     members, role_id: int, message: str, journal: Journal, report: Report, stop: asyncio.Event,
-    *, workers: int = 10, member_count=None, progress_every: float = 5,
+    *, workers: int = 10, member_count=None, progress_every: float = 5, on_progress=None,
 ):
     queue: asyncio.Queue = asyncio.Queue(maxsize=workers * 4)  # mémoire bornée
     invalid: deque[float] = deque()
@@ -196,7 +196,13 @@ async def run_campaign(
     async def show_progress():
         while True:
             await asyncio.sleep(progress_every)
-            log.info(report.progress(member_count))
+            text = report.progress(member_count)
+            log.info(text)
+            if on_progress:
+                try:
+                    await on_progress(text)
+                except discord.HTTPException as e:  # l'affichage ne doit pas arrêter la campagne
+                    log.warning("Progression non affichée (code %s)", e.code)
 
     async def pipeline():
         async with asyncio.TaskGroup() as group:

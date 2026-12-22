@@ -67,11 +67,13 @@ class DmAll(commands.Cog):
         try:
             journal = Journal(self.journal_dir, ctx.guild.id, message)
             log.info("Campagne lancée par %s", ctx.author)
-            await ctx.reply(f"📨 Envoi en cours. `{self.config.prefix}dmall stop` pour arrêter.")
+            header = f"📨 Envoi en cours. `{self.config.prefix}dmall stop` pour arrêter."
+            status = await ctx.reply(header)
             await run_campaign(
                 ctx.guild.fetch_members(limit=None), role.id, message, journal, report, stop,
                 workers=self.config.workers,
                 member_count=ctx.guild.member_count,
+                on_progress=lambda text: status.edit(content=f"{header}\n{text}"),
             )
         except asyncio.CancelledError:  # Ctrl+C / arrêt du bot
             report.stopped = "arrêt du bot"

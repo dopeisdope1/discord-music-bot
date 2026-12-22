@@ -35,7 +35,7 @@ Réglages (préfixe, rôle, administrateurs autorisés, délai) : `config.toml`.
 - Arrêt immédiat avec `+dmall stop` ou Ctrl+C.
 - Arrêt automatique si Discord signale du spam (429 non géré, codes 20026 / 40003), après 5 erreurs
   d'affilée, ou avant la limite de requêtes refusées (10 000 en 10 min).
-- Progression et vitesse toutes les 5 s dans la console, bilan dans le salon.
+- Progression et vitesse toutes les 5 s dans le salon et la console, puis bilan.
 
 ## Mesures (simulation, 80 ms de latence)
 

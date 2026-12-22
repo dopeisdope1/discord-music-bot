@@ -154,6 +154,14 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         report = await self.campaign(members, workers=1)
         self.assertEqual(report.failed, 5)
 
+    async def test_progress_is_reported(self):
+        async def slow(*args, **kwargs):
+            await asyncio.sleep(0.05)
+
+        shown = AsyncMock()
+        await self.campaign([member(1, error=slow)], progress_every=0.01, on_progress=shown)
+        self.assertIn("envoyés 0", shown.await_args.args[0])
+
     async def test_pacer_caps_requests_per_second(self):
         pacer = Pacer(5)
         start = asyncio.get_running_loop().time()
