@@ -1,0 +1,13 @@
+# Préfixe des commandes
+prefix = "+"
+
+# Rôle que les membres prennent pour ACCEPTER les annonces en MP (nom ou ID).
+# Seuls les membres qui ont ce rôle reçoivent le message.
+optin_role = "Annonces"
+
+# Vide = tous les administrateurs du serveur peuvent lancer +dmall.
+# Sinon, il faut être administrateur ET figurer ici. Exemple : [123456789012345678]
+allowed_user_ids = []
+
+# Pause entre deux MP, en secondes (minimum 1).
+delay_seconds = 2.0
