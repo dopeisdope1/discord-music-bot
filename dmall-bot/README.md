@@ -26,7 +26,9 @@ Réglages (préfixe, rôle, administrateurs autorisés, délai) : `config.toml`.
 
 ## Comportement
 
-- Membres lus par pages de 1000 pendant l'envoi (file bornée, aucun cache de membres).
+- Trois étapes affichées : 1) tous les membres sont récupérés et comptés (pages de 1000),
+  2) les destinataires sont calculés (humains ayant le rôle, pas encore servis), 3) envoi.
+  Seuls les destinataires sont gardés en mémoire.
 - `workers` envois en parallèle, sous le plafond `requests_per_second`. Les limites renvoyées par
   Discord sont respectées automatiquement par discord.py. Pas de pause ajoutée.
 - Erreurs passagères (réseau, 5xx) : 3 essais avec le même *nonce*, donc sans doublon.

@@ -1,4 +1,4 @@
-"""Moteur d'envoi : lecture des membres en flux, file bornée, plusieurs envois en parallèle."""
+"""Moteur : 1) lecture des membres, 2) calcul des destinataires, 3) envoi en parallèle."""
 import asyncio
 import hashlib
 import logging
@@ -24,38 +24,53 @@ TRANSIENT = (discord.DiscordServerError, aiohttp.ClientError, OSError, asyncio.T
 
 @dataclass
 class Report:
-    scanned: int = 0
-    queued: int = 0
+    # 1. Récupération
+    members: int = 0
+    bots: int = 0
+    # 2. Destinataires
+    recipients: int = 0
+    no_consent: int = 0  # humains sans le rôle d'accord
+    already: int = 0  # déjà servis lors d'un lancement précédent du même message
+    counted: bool = False
+    # 3. Envoi
+    attempted: int = 0
     sent: int = 0
     failed: int = 0
-    ignored: int = 0
-    already: int = 0  # déjà servis lors d'un lancement précédent du même message
     dm_closed: int = 0  # compris dans failed
     stopped: str = ""  # raison d'un arrêt anticipé
-    started: float = field(default_factory=time.monotonic)
+    started: float = field(default_factory=time.monotonic)  # début de l'envoi
 
     @property
     def speed(self) -> float:
         return self.sent / max(time.monotonic() - self.started, 0.001)
 
-    def progress(self, member_count) -> str:
+    def counts(self) -> str:
         return (
-            f"Membres lus {self.scanned}/{member_count or '?'} | envoyés {self.sent}"
-            f" | échoués {self.failed} | {self.speed:.1f} MP/s"
+            f"1) Membres récupérés : {self.members} ({self.members - self.bots} humains, {self.bots} bots)\n"
+            f"2) Destinataires : {self.recipients} (sans le rôle d'accord : {self.no_consent},"
+            f" déjà reçu : {self.already})"
+        )
+
+    def progress(self, member_count) -> str:
+        if not self.counted:
+            return f"1) Récupération des membres : {self.members}/{member_count or '?'}"
+        return (
+            f"{self.counts()}\n3) Envoi : {self.sent + self.failed}/{self.recipients} traités"
+            f" | envoyés {self.sent} | échoués {self.failed} | {self.speed:.1f} MP/s"
         )
 
     def summary(self) -> str:
         head = f"Campagne interrompue ({self.stopped})" if self.stopped else "Campagne terminée"
-        rest = self.queued - self.sent - self.failed
+        if not self.counted:
+            return f"{head}\nMembres lus : {self.members}. Aucun MP envoyé."
         text = (
-            f"{head}\nEnvoyés : {self.sent}\nÉchoués : {self.failed}"
-            f" (dont MP fermés : {self.dm_closed})\nIgnorés (bots ou sans le rôle) : {self.ignored}"
-            f"\nVitesse moyenne : {self.speed:.1f} MP/s"
+            f"{head}\n{self.counts()}\n3) Envoyés : {self.sent} | échoués : {self.failed}"
+            f" (dont MP fermés : {self.dm_closed}) | {self.speed:.1f} MP/s"
         )
-        if self.already:
-            text += f"\nDéjà reçu auparavant : {self.already}"
-        if rest:
-            text += f"\nEn cours au moment de l'arrêt (non renvoyés) : {rest}"
+        if self.attempted > self.sent + self.failed:
+            text += f"\nCoupés en plein envoi (non renvoyés) : {self.attempted - self.sent - self.failed}"
+        if self.recipients > self.attempted:
+            text += f"\nPas encore traités : {self.recipients - self.attempted}"
         return text
 
 
@@ -121,7 +136,6 @@ async def run_campaign(
     members, role_id: int, message: str, journal: Journal, report: Report, stop: asyncio.Event,
     *, workers: int = 10, member_count=None, progress_every: float = 5, on_progress=None,
 ):
-    queue: asyncio.Queue = asyncio.Queue(maxsize=workers * 4)  # mémoire bornée
     invalid: deque[float] = deque()
     errors = 0
 
@@ -129,18 +143,22 @@ async def run_campaign(
         report.stopped = report.stopped or reason
         stop.set()
 
-    async def produce():
+    async def collect() -> list:
+        """Lit tous les membres ; ne garde en mémoire que les destinataires."""
+        recipients, seen = [], set()
         async for member in members:
-            report.scanned += 1
-            if member.bot or member.get_role(role_id) is None:
-                report.ignored += 1
+            report.members += 1
+            if member.bot:
+                report.bots += 1
+            elif member.get_role(role_id) is None:
+                report.no_consent += 1
             elif member.id in journal.done:
                 report.already += 1
-            else:
-                journal.done.add(member.id)
-                await queue.put(member)
-        for _ in range(workers):
-            await queue.put(None)
+            elif member.id not in seen:
+                seen.add(member.id)
+                recipients.append(member)
+        report.recipients, report.counted = len(recipients), True
+        return recipients
 
     async def deliver(member):
         for attempt in range(1, ATTEMPTS + 1):
@@ -156,10 +174,12 @@ async def run_campaign(
                     raise
                 await asyncio.sleep(attempt)
 
-    async def work():
+    async def work(recipients):
         nonlocal errors
-        while (member := await queue.get()) is not None and not stop.is_set():
-            report.queued += 1
+        for member in recipients:  # itérateur partagé entre les envois parallèles
+            if stop.is_set():
+                return
+            report.attempted += 1
             journal.claim(member.id)
             try:
                 await deliver(member)
@@ -193,24 +213,28 @@ async def run_campaign(
                 if errors >= MAX_CONSECUTIVE_ERRORS:
                     halt(f"{errors} erreurs d'affilée")
 
+    async def show(text: str):
+        log.info(text)
+        if on_progress:
+            try:
+                await on_progress(text)
+            except discord.HTTPException as e:  # l'affichage ne doit pas arrêter la campagne
+                log.warning("Progression non affichée (code %s)", e.code)
+
     async def show_progress():
         while True:
             await asyncio.sleep(progress_every)
-            text = report.progress(member_count)
-            log.info(text)
-            if on_progress:
-                try:
-                    await on_progress(text)
-                except discord.HTTPException as e:  # l'affichage ne doit pas arrêter la campagne
-                    log.warning("Progression non affichée (code %s)", e.code)
+            await show(report.progress(member_count))
 
     async def pipeline():
+        recipients = await collect()
+        await show(report.progress(member_count))  # comptes affichés avant le premier MP
+        report.started = time.monotonic()
+        shared = iter(recipients)
         async with asyncio.TaskGroup() as group:
-            group.create_task(produce())
             for _ in range(workers):
-                group.create_task(work())
+                group.create_task(work(shared))
 
-    report.started = time.monotonic()
     main = asyncio.create_task(pipeline())
     stopper = asyncio.create_task(stop.wait())
     progress = asyncio.create_task(show_progress())

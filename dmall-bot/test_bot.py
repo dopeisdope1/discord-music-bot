@@ -99,8 +99,8 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ok.send.await_args.args[0], "Bonjour\nà tous")
         bot.send.assert_not_awaited()
         no.send.assert_not_awaited()
-        self.assertIn("Envoyés : 1\nÉchoués : 1 (dont MP fermés : 1)", replies(ctx))
-        self.assertIn("Ignorés (bots ou sans le rôle) : 2", replies(ctx))
+        self.assertIn("Envoyés : 1 | échoués : 1 (dont MP fermés : 1)", replies(ctx))
+        self.assertIn("4 (3 humains, 1 bots)", replies(ctx))
         self.assertIsNone(self.cog.stop_event)
 
     async def test_refused(self):
@@ -140,7 +140,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         await call(self.cog, context([]), "stop")
         await asyncio.wait_for(task, 1)  # sans attendre la requête en cours
         self.assertIn("arrêt demandé", replies(ctx))
-        self.assertIn("non renvoyés) : 1", replies(ctx))
+        self.assertIn("(non renvoyés) : 1", replies(ctx))
 
     async def test_stops_on_anti_spam(self):
         for i, error in enumerate((http_error(40003), http_error(20026), http_error(0, status=429))):
@@ -154,6 +154,17 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         report = await self.campaign(members, workers=1)
         self.assertEqual(report.failed, 5)
 
+    async def test_three_stages_are_counted(self):
+        shown = AsyncMock()
+        report = await self.campaign(
+            [member(1), member(2, bot=True), member(3, optin=False)], on_progress=shown
+        )
+        self.assertEqual(
+            (report.members, report.bots, report.no_consent, report.recipients, report.sent),
+            (3, 1, 1, 1, 1),
+        )
+        self.assertIn("2) Destinataires : 1", shown.await_args_list[0].args[0])
+
     async def test_progress_is_reported(self):
         async def slow(*args, **kwargs):
             await asyncio.sleep(0.05)
@@ -161,6 +172,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         shown = AsyncMock()
         await self.campaign([member(1, error=slow)], progress_every=0.01, on_progress=shown)
         self.assertIn("envoyés 0", shown.await_args.args[0])
+        self.assertIn("0/1 traités", shown.await_args.args[0])
 
     async def test_pacer_caps_requests_per_second(self):
         pacer = Pacer(5)
