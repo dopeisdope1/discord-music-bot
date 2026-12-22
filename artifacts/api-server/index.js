@@ -765,6 +765,15 @@ if (process.env.STATBOT_TOKEN) {
   }
 }
 
+// Bot de jeux/quiz (préfixe q?) : même principe.
+if (process.env.QUIZBOT_TOKEN) {
+  try {
+    require("./quizbot").start(process.env.QUIZBOT_TOKEN);
+  } catch (err) {
+    console.error("[quizbot] démarrage impossible :", err);
+  }
+}
+
 client.login(process.env.DISCORD_TOKEN).catch((err) => {
   console.error("[bot] connexion à Discord impossible :", err.message);
   process.exit(1);

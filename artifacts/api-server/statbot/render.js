@@ -9,7 +9,7 @@ for (const g of ["Regular", "SemiBold", "Bold"]) {
 const L = 940;
 const ECHELLE = 2;
 const C = {
-  fond: "#1c1d22", panneau: "#2b2d33", ligne: "#202126", pastille: "#17181c",
+  panneau: "#ffffff0f", ligne: "#0d0e1466", pastille: "#0b0c11aa",
   texte: "#f2f3f5", gris: "#9a9da6", msg: "#57d68d", voc: "#f0649b", grille: "#34363d",
 };
 
@@ -82,7 +82,16 @@ async function base(hauteur, { titre, sousTitre, avatar, badges = [], jours }) {
   const canvas = createCanvas(L * ECHELLE, hauteur * ECHELLE);
   const ctx = canvas.getContext("2d");
   ctx.scale(ECHELLE, ECHELLE);
-  boite(ctx, 0, 0, L, hauteur, 26, C.fond);
+  const fond = ctx.createLinearGradient(0, 0, L, hauteur);
+  fond.addColorStop(0, "#23253f");
+  fond.addColorStop(1, "#121319");
+  boite(ctx, 0, 0, L, hauteur, 26, fond);
+  for (const [x, y, couleur] of [[L, 0, "#5865f2"], [0, hauteur, "#f0649b"]]) {
+    const halo = ctx.createRadialGradient(x, y, 0, x, y, 460);
+    halo.addColorStop(0, couleur + "40");
+    halo.addColorStop(1, couleur + "00");
+    boite(ctx, 0, 0, L, hauteur, 26, halo);
+  }
 
   const img = await image(avatar);
   ctx.save();
@@ -121,8 +130,11 @@ async function base(hauteur, { titre, sousTitre, avatar, badges = [], jours }) {
 
 function panneau(ctx, x, y, l, h, titre, ico) {
   boite(ctx, x, y, l, h, 16, C.panneau);
+  ctx.strokeStyle = "#ffffff14";
+  ctx.lineWidth = 1;
+  ctx.stroke();
   texte(ctx, titre, x + 16, y + 26, { taille: 19, graisse: "Bold" });
-  if (ico) icone(ctx, ico, x + l - 26, y + 26);
+  if (ico) icone(ctx, ico, x + l - 26, y + 26, { voc: C.voc, salon: C.msg, trophee: "#f5c451" }[ico] || "#8b93ff");
 }
 
 /** Ligne « pastille | valeur ». */
@@ -134,12 +146,13 @@ function ligne(ctx, x, y, l, gauche, droite, lg = 62) {
 }
 
 /** Ligne de classement « rang | nom ..... score ». */
-function rang(ctx, x, y, l, n, nom, score) {
+function rang(ctx, x, y, l, n, nom, score, part = 0, teinte = C.msg) {
   boite(ctx, x, y, l, 40, 9, C.ligne);
   boite(ctx, x, y, 44, 40, 9, C.pastille);
   const medaille = ["#f5c451", "#c9ced8", "#d08b5b"][n - 1] || C.gris;
   texte(ctx, n, x + 22, y + 21, { graisse: "Bold", taille: 17, couleur: medaille, align: "center" });
   if (nom == null) return;
+  if (part > 0) boite(ctx, x + 48, y + 4, Math.max(8, (l - 52) * part), 32, 7, teinte + "2e");
   police(ctx, 16, "Bold");
   const ls = ctx.measureText(score).width + 24;
   boite(ctx, x + l - ls - 6, y + 6, ls, 28, 7, C.pastille);
@@ -148,6 +161,8 @@ function rang(ctx, x, y, l, n, nom, score) {
 }
 
 const nombre = (n) => Math.round(n).toLocaleString("en-US").replace(/,/g, " ");
+// Longueur de barre : score rapporté au premier du classement.
+const part = (liste, i) => (liste[i] ? parseFloat(liste[i][1].replace(/\s/g, "")) / (parseFloat(liste[0][1].replace(/\s/g, "")) || 1) : 0);
 const heures = (s) => `${+(s / 3600).toFixed(2)} h`;
 
 function graphe(ctx, x, y, l, h, serie, axes = true) {
@@ -246,7 +261,7 @@ async function carteTop(d) {
     icone(ctx, ic, 32, y + 14, C.texte);
     texte(ctx, t, 50, y + 15, { taille: 21, graisse: "Bold" });
     for (const [liste, x] of [[g, 20], [dr, 476]]) {
-      for (let i = 0; i < 3; i++) rang(ctx, x, y + 38 + i * 46, 444, i + 1, liste[i]?.[0], liste[i]?.[1]);
+      for (let i = 0; i < 3; i++) rang(ctx, x, y + 38 + i * 46, 444, i + 1, liste[i]?.[0], liste[i]?.[1], part(liste, i), ic === "voc" ? C.voc : C.msg);
     }
   });
   return canvas.toBuffer("image/png");
@@ -256,7 +271,7 @@ async function carteTop(d) {
 async function carteClassement(d) {
   const { canvas, ctx } = await base(630, d);
   if (!d.lignes.length) texte(ctx, "Aucune donnée pour l'instant.", L / 2, 320, { couleur: C.gris, align: "center", taille: 22 });
-  d.lignes.slice(0, 10).forEach(([nom, score], i) => rang(ctx, 20, 112 + i * 47, 900, i + 1, nom, score));
+  d.lignes.slice(0, 10).forEach(([nom, score], i) => rang(ctx, 20, 112 + i * 47, 900, i + 1, nom, score, part(d.lignes, i), "#8b93ff"));
   return canvas.toBuffer("image/png");
 }
 
