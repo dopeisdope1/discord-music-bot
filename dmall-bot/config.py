@@ -13,7 +13,8 @@ class Config:
     prefix: str = "+"
     optin_role: str | int = "Annonces"
     allowed_user_ids: frozenset[int] = frozenset()
-    delay_seconds: float = 2.0
+    workers: int = 10
+    requests_per_second: int = 45
 
 
 def load_config(path: Path = ROOT / "config.toml") -> Config:
@@ -23,7 +24,8 @@ def load_config(path: Path = ROOT / "config.toml") -> Config:
         prefix=data.get("prefix", "+"),
         optin_role=data.get("optin_role", "Annonces"),
         allowed_user_ids=frozenset(int(i) for i in data.get("allowed_user_ids", [])),
-        delay_seconds=max(1.0, float(data.get("delay_seconds", 2.0))),
+        workers=max(1, int(data.get("workers", 10))),
+        requests_per_second=min(50, max(1, int(data.get("requests_per_second", 45)))),
     )
     if not config.prefix or not config.optin_role:
         raise ValueError("config.toml : 'prefix' et 'optin_role' ne peuvent pas être vides.")

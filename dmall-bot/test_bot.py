@@ -1,19 +1,28 @@
 import asyncio
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
 
 import discord
 
 from bot import DmAll, DmAllBot
-from campaign import Report, run_campaign, select_recipients
+from campaign import Journal, Pacer, Report, run_campaign
 from config import Config, load_config
 
 ROLE = NS(id=10, name="Annonces", is_default=lambda: False)
 
 
 def member(i, bot=False, optin=True, error=None):
-    return NS(id=i, bot=bot, roles=[ROLE] if optin else [], send=AsyncMock(side_effect=error))
+    channel = NS(send=AsyncMock(side_effect=error))
+    return NS(id=i, bot=bot, dm_channel=channel, send=channel.send,
+              get_role=lambda r: ROLE if optin and r == ROLE.id else None)
+
+
+async def stream(members):
+    for m in members:
+        yield m
 
 
 def http_error(code, status=403):
@@ -22,7 +31,8 @@ def http_error(code, status=403):
 
 
 def context(members, admin=True, author_id=1, roles=(ROLE,)):
-    guild = NS(id=5, roles=list(roles), members=members, chunked=True)
+    guild = NS(id=5, roles=list(roles), member_count=len(members),
+               fetch_members=lambda limit: stream(members))
     author = NS(id=author_id, guild_permissions=NS(administrator=admin))
     return NS(guild=guild, author=author, reply=AsyncMock())
 
@@ -37,16 +47,48 @@ def replies(ctx):
 
 class Tests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.cog = DmAll(Config(delay_seconds=0))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.cog = DmAll(Config(), self.dir)
+
+    async def campaign(self, members, message="x", **options):
+        report, journal = Report(), Journal(self.dir, 5, message)
+        await run_campaign(stream(members), 10, message, journal, report, asyncio.Event(), **options)
+        journal.close()
+        return report
 
     def test_config_file(self):
         config = load_config()
         self.assertEqual((config.prefix, config.optin_role), ("+", "Annonces"))
 
-    def test_selection(self):
-        a = member(1)
-        got, ignored = select_recipients([a, a, member(2, bot=True), member(3, optin=False)], 10)
-        self.assertEqual((got, ignored), ([a], 2))
+    async def test_no_duplicate_even_after_relaunch(self):
+        a, closed = member(1), member(2, error=http_error(50007))
+        await self.campaign([a, a])
+        report = await self.campaign([a, closed])
+        self.assertEqual((a.send.await_count, report.already, report.failed), (1, 1, 1))
+        report = await self.campaign([a, closed])  # un échec certain est retenté
+        self.assertEqual(closed.send.await_count, 2)
+
+    async def test_retry_keeps_same_nonce(self):
+        m = member(1, error=[OSError(), None])
+        report = await self.campaign([m])
+        first, second = m.send.await_args_list
+        self.assertEqual(first.kwargs["nonce"], second.kwargs["nonce"])
+        self.assertEqual((report.sent, report.failed), (1, 0))
+
+    async def test_sends_in_parallel(self):
+        running = peak = 0
+
+        async def slow(*args, **kwargs):
+            nonlocal running, peak
+            running += 1
+            peak = max(peak, running)
+            await asyncio.sleep(0.02)
+            running -= 1
+
+        report = await self.campaign([member(i, error=slow) for i in range(20)], workers=5)
+        self.assertEqual((report.sent, peak), (20, 5))
 
     async def test_send_and_summary(self):
         ok, closed, bot, no = (
@@ -65,7 +107,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         for config, admin in ((Config(), False), (Config(allowed_user_ids=frozenset({99})), True)):
             m = member(1)
             ctx = context([m], admin=admin)
-            await call(DmAll(config), ctx, "salut")
+            await call(DmAll(config, self.dir), ctx, "salut")
             m.send.assert_not_awaited()
             self.assertIn("⛔", replies(ctx))
 
@@ -84,34 +126,39 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(expected, replies(ctx))
             m.send.assert_not_awaited()
 
-    async def test_stop_and_no_double_launch(self):
-        cog = DmAll(Config(delay_seconds=60))
-        a, b = member(1), member(2)
-        ctx = context([a, b])
-        task = asyncio.create_task(call(cog, ctx, "salut"))
+    async def test_immediate_stop_and_no_double_launch(self):
+        async def hang(*args, **kwargs):
+            await asyncio.sleep(60)
+
+        a = member(1, error=hang)
+        ctx = context([a])
+        task = asyncio.create_task(call(self.cog, ctx, "salut"))
         await asyncio.sleep(0.01)
-        other = context([a, b])
-        await call(cog, other, "encore")
+        other = context([a])
+        await call(self.cog, other, "encore")
         self.assertIn("déjà en cours", replies(other))
-        await call(cog, context([]), "stop")
-        await asyncio.wait_for(task, 1)
-        b.send.assert_not_awaited()
-        self.assertEqual(a.send.await_count, 1)
-        self.assertIn("Non traités : 1", replies(ctx))
+        await call(self.cog, context([]), "stop")
+        await asyncio.wait_for(task, 1)  # sans attendre la requête en cours
+        self.assertIn("arrêt demandé", replies(ctx))
+        self.assertIn("non renvoyés) : 1", replies(ctx))
 
     async def test_stops_on_anti_spam(self):
-        for error in (http_error(40003), http_error(20026), http_error(0, status=429)):
+        for i, error in enumerate((http_error(40003), http_error(20026), http_error(0, status=429))):
             after = member(2)
-            report = Report()
-            await run_campaign([member(1, error=error), after], "x", 0, asyncio.Event(), report)
+            report = await self.campaign([member(1, error=error), after], str(i), workers=1)
             after.send.assert_not_awaited()
             self.assertTrue(report.stopped)
 
     async def test_stops_after_repeated_errors(self):
-        members = [member(i, error=http_error(0, status=500)) for i in range(8)]
-        report = Report()
-        await run_campaign(members, "x", 0, asyncio.Event(), report)
+        members = [member(i, error=http_error(0, status=400)) for i in range(8)]
+        report = await self.campaign(members, workers=1)
         self.assertEqual(report.failed, 5)
+
+    async def test_pacer_caps_requests_per_second(self):
+        pacer = Pacer(5)
+        start = asyncio.get_running_loop().time()
+        await asyncio.gather(*(pacer.wait() for _ in range(11)))
+        self.assertGreaterEqual(asyncio.get_running_loop().time() - start, 1.9)
 
     async def test_command_registration(self):
         bot = DmAllBot(Config())

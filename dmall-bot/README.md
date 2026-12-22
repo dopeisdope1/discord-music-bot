@@ -26,11 +26,32 @@ Réglages (préfixe, rôle, administrateurs autorisés, délai) : `config.toml`.
 
 ## Comportement
 
-- Un MP à la fois, avec `delay_seconds` de pause ; une seule campagne à la fois.
-- Progression et bilan (envoyés, échoués, ignorés) dans la console ; bilan aussi dans le salon.
-- La campagne s'arrête d'elle-même si Discord signale du spam (429, codes 20026 / 40003) ou après
-  5 erreurs d'affilée. Rien ne contourne les limites de Discord.
-- Pas de reprise : relancer la commande renvoie à tout le monde, y compris ceux déjà servis.
-- Ctrl+C arrête le bot proprement.
+- Membres lus par pages de 1000 pendant l'envoi (file bornée, aucun cache de membres).
+- `workers` envois en parallèle, sous le plafond `requests_per_second`. Les limites renvoyées par
+  Discord sont respectées automatiquement par discord.py. Pas de pause ajoutée.
+- Erreurs passagères (réseau, 5xx) : 3 essais avec le même *nonce*, donc sans doublon.
+- Aucun doublon, même en relançant : `data/` retient qui a reçu chaque message. Pour renvoyer le
+  même texte à tout le monde, supprimez `data/`.
+- Arrêt immédiat avec `+dmall stop` ou Ctrl+C.
+- Arrêt automatique si Discord signale du spam (429 non géré, codes 20026 / 40003), après 5 erreurs
+  d'affilée, ou avant la limite de requêtes refusées (10 000 en 10 min).
+- Progression et vitesse toutes les 5 s dans la console, bilan dans le salon.
 
-Tests : `.venv/bin/python -m unittest -v`
+## Mesures (simulation, 80 ms de latence)
+
+| Réglage | MP/s |
+|---|---|
+| 1 envoi à la fois | 6 |
+| 5 en parallèle | 22 |
+| 10 ou 25 en parallèle | 21 à 23 (avec quelques 429) |
+| Route d'ouverture des MP sans limite annoncée | 12 |
+| Ouverture des MP limitée à 5/s | 4,6 |
+
+Le goulot est la route d'ouverture des MP (commune à tous les membres), puis la limite globale
+(2 requêtes par nouveau MP). La lecture des membres (1000 par requête) ne freine pas. Avec 200 ms
+de latence, il faut 10 envois en parallèle au lieu de 5. Les vrais chiffres dépendront de Discord.
+
+**Risque :** Discord ne publie pas de débit autorisé pour les MP. Un envoi massif à pleine vitesse
+peut faire mettre le bot en quarantaine ou bannir, même avec des membres consentants.
+
+Tests : `.venv/bin/python -m unittest -v` — Mesure (faux Discord local) : `.venv/bin/python bench.py`

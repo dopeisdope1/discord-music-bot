@@ -6,8 +6,8 @@ import signal
 import discord
 from discord.ext import commands
 
-from campaign import Report, log, run_campaign, select_recipients
-from config import Config, load_config, load_token
+from campaign import Journal, Pacer, Report, log, run_campaign
+from config import ROOT, Config, load_config, load_token
 
 
 def is_authorized(author, config: Config) -> bool:
@@ -24,8 +24,9 @@ def find_role(guild, wanted):
 
 
 class DmAll(commands.Cog):
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, journal_dir=ROOT / "data"):
         self.config = config
+        self.journal_dir = journal_dir
         self.stop_event: asyncio.Event | None = None  # non nul = campagne en cours
         self.guild_id = 0
 
@@ -62,24 +63,24 @@ class DmAll(commands.Cog):
         stop = self.stop_event = asyncio.Event()
         self.guild_id = ctx.guild.id
         report = Report()
+        journal = None
         try:
-            if not ctx.guild.chunked:
-                await ctx.guild.chunk()
-            recipients, report.ignored = select_recipients(ctx.guild.members, role.id)
-            if not recipients:
-                return await ctx.reply(f"Aucun membre n'a le rôle `{role.name}`.")
-            log.info("Campagne lancée par %s : %d destinataires", ctx.author, len(recipients))
-            await ctx.reply(
-                f"📨 Envoi à {len(recipients)} membre(s). "
-                f"`{self.config.prefix}dmall stop` pour arrêter."
+            journal = Journal(self.journal_dir, ctx.guild.id, message)
+            log.info("Campagne lancée par %s", ctx.author)
+            await ctx.reply(f"📨 Envoi en cours. `{self.config.prefix}dmall stop` pour arrêter.")
+            await run_campaign(
+                ctx.guild.fetch_members(limit=None), role.id, message, journal, report, stop,
+                workers=self.config.workers,
+                member_count=ctx.guild.member_count,
             )
-            await run_campaign(recipients, message, self.config.delay_seconds, stop, report)
         except asyncio.CancelledError:  # Ctrl+C / arrêt du bot
             report.stopped = "arrêt du bot"
             log.info(report.summary())
             raise
         finally:
             self.stop_event = None
+            if journal:
+                journal.close()
         log.info(report.summary())
         await ctx.reply(report.summary())
 
@@ -89,7 +90,16 @@ class DmAllBot(commands.Bot):
         intents = discord.Intents.default()
         intents.members = True
         intents.message_content = True
-        super().__init__(command_prefix=config.prefix, intents=intents, help_command=None)
+        super().__init__(
+            command_prefix=config.prefix,
+            intents=intents,
+            help_command=None,
+            # Aucun cache de membres ni de messages : ils sont lus en flux pendant la campagne.
+            chunk_guilds_at_startup=False,
+            member_cache_flags=discord.MemberCacheFlags.none(),
+            max_messages=None,
+            http_trace=Pacer(config.requests_per_second).trace(),
+        )
         self.config = config
 
     async def setup_hook(self):
