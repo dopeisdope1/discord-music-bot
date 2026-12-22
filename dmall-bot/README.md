@@ -1,6 +1,6 @@
 # Bot DMALL
 
-`+dmall <message>` envoie le message en MP aux membres qui ont le rôle d'inscription (`Annonces`).
+`+dmall <message>` envoie le message en MP aux membres qui ont le rôle d'inscription (au choix, `Annonces` par défaut).
 `+dmall stop` interrompt la campagne. Réservé aux administrateurs.
 
 ## Installation (une fois)
@@ -9,9 +9,9 @@
    activez **Server Members Intent** et **Message Content Intent**.
 2. Invitez le bot (*OAuth2* → scope `bot`, permissions *Voir les salons*, *Envoyer des messages*,
    *Voir l'historique*).
-3. Sur le serveur, créez le rôle `Annonces` et laissez les membres le prendre eux-mêmes
-   (*Paramètres du serveur* → *Intégration* / *Salons et rôles*). C'est leur accord ; ils se
-   désinscrivent en retirant le rôle.
+3. Choisissez le rôle d'inscription : n'importe quel rôle que les membres prennent eux-mêmes
+   (*Paramètres du serveur* → *Intégration* / *Salons et rôles*). Mettez son nom ou son ID dans
+   `config.toml` (`optin_role`). C'est leur accord ; ils se désinscrivent en retirant le rôle.
 4. Lancez (Python 3.11 ou plus) :
 
 ```bash
@@ -22,7 +22,7 @@ cp .env.example .env    # puis collez le token dans .env
 .venv/bin/python bot.py
 ```
 
-Réglages (préfixe, rôle, administrateurs autorisés, délai) : `config.toml`.
+Réglages (préfixe, rôle, administrateurs autorisés, vitesse) : `config.toml`.
 
 ## Comportement
 
