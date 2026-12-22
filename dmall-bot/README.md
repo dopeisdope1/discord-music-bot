@@ -3,6 +3,17 @@
 `+dmall <message>` envoie le message en MP aux membres qui ont le rôle d'inscription (au choix, `Annonces` par défaut).
 `+dmall stop` interrompt la campagne. Réservé aux administrateurs.
 
+## Rôle d'organisation (`+dmrole`)
+
+`+dmrole` donne le rôle `auto_role` (`DMALL` par défaut) à tous les humains qui ne l'ont pas ;
+relancer ne retraite pas ceux qui l'ont. `+dmrole stop` arrête. Nouveaux membres :
+`auto_role_new_members = true`. Le bot a besoin de **Gérer les rôles**, avec son rôle placé
+au-dessus. Les membres qui n'ont pas accepté les règles du serveur sont laissés de côté.
+Discord limite fortement l'ajout de rôles : sur un grand serveur, cela peut être long.
+
+**Ce rôle n'est pas un accord pour les MP** : le bot refuse de l'utiliser comme `optin_role`
+(les rôles distribués sont notés dans `data/auto_roles.txt`).
+
 ## Installation (une fois)
 
 1. https://discord.com/developers/applications → *New Application* → *Bot* : copiez le token et

@@ -7,20 +7,8 @@ import discord
 from discord.ext import commands
 
 from campaign import Journal, Pacer, Report, log, run_campaign
-from config import ROOT, Config, load_config, load_token
-
-
-def is_authorized(author, config: Config) -> bool:
-    perms = getattr(author, "guild_permissions", None)
-    if perms is None or not perms.administrator:
-        return False
-    return not config.allowed_user_ids or author.id in config.allowed_user_ids
-
-
-def find_role(guild, wanted):
-    if isinstance(wanted, int):
-        return guild.get_role(wanted)
-    return discord.utils.get(guild.roles, name=wanted)
+from config import ROOT, Config, is_authorized, load_config, load_token
+from roles import AutoRole, find_role, is_auto_role
 
 
 class DmAll(commands.Cog):
@@ -57,6 +45,11 @@ class DmAll(commands.Cog):
             return await ctx.reply(
                 f"Rôle d'inscription `{self.config.optin_role}` introuvable ou invalide "
                 "(voir config.toml)."
+            )
+
+        if is_auto_role(role, self.config, self.journal_dir):
+            return await ctx.reply(
+                f"`{role.name}` est distribué automatiquement : il ne prouve aucun accord pour les MP."
             )
 
         # Réservé avant tout await long : deux commandes rapprochées ne partent pas en double.
@@ -96,9 +89,9 @@ class DmAllBot(commands.Bot):
             command_prefix=config.prefix,
             intents=intents,
             help_command=None,
-            # Aucun cache de membres ni de messages : ils sont lus en flux pendant la campagne.
+            # Pas de cache des messages ; seuls les nouveaux arrivants sont gardés (vérification des règles).
             chunk_guilds_at_startup=False,
-            member_cache_flags=discord.MemberCacheFlags.none(),
+            member_cache_flags=discord.MemberCacheFlags(voice=False, joined=True),
             max_messages=None,
             http_trace=Pacer(config.requests_per_second).trace(),
         )
@@ -106,6 +99,7 @@ class DmAllBot(commands.Bot):
 
     async def setup_hook(self):
         await self.add_cog(DmAll(self.config))
+        await self.add_cog(AutoRole(self.config))
 
     async def on_ready(self):
         log.info("Connecté : %s", self.user)

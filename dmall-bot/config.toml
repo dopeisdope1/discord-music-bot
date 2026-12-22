@@ -15,3 +15,9 @@ workers = 10
 # Plafond de requêtes par seconde. La limite globale officielle de Discord est 50 ;
 # 45 laisse de la marge aux autres requêtes du bot. Un MP coûte jusqu'à 2 requêtes.
 requests_per_second = 45
+
+# +dmrole : rôle d'ORGANISATION donné à tous les humains (créé s'il n'existe pas).
+# Il ne vaut pas accord pour les MP et doit être différent de optin_role.
+auto_role = "DMALL"
+# true = le donner aussi aux nouveaux membres.
+auto_role_new_members = false

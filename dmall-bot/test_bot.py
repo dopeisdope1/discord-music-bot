@@ -10,6 +10,7 @@ import discord
 from bot import DmAll, DmAllBot
 from campaign import Journal, Pacer, Report, run_campaign
 from config import Config, load_config
+from roles import AutoRole, RoleReport, assign_role, remember_auto_role
 
 ROLE = NS(id=10, name="Annonces", is_default=lambda: False)
 
@@ -184,8 +185,92 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         bot = DmAllBot(Config())
         bot._connection.user = MagicMock()
         await bot.setup_hook()
-        self.assertEqual([c.name for c in bot.commands], ["dmall"])
+        self.assertEqual(sorted(c.name for c in bot.commands), ["dmall", "dmrole"])
         self.assertEqual(bot.command_prefix, "+")
+
+
+def orga_role(permissions=0, assignable=True, i=20, name="DMALL"):
+    return NS(id=i, name=name, permissions=discord.Permissions(permissions),
+              is_assignable=lambda: assignable)
+
+
+def human(i, has=False, bot=False, pending=False, error=None):
+    return NS(id=i, bot=bot, pending=pending, get_role=lambda r: True if has else None,
+              add_roles=AsyncMock(side_effect=error))
+
+
+class RoleTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.cog = AutoRole(Config(), self.dir)
+
+    def context(self, members, roles=(), manage=True):
+        guild = NS(id=5, roles=[ROLE, *roles], default_role=NS(permissions=discord.Permissions(0)),
+                   me=NS(guild_permissions=NS(manage_roles=manage)),
+                   fetch_members=lambda limit: stream(members),
+                   create_role=AsyncMock(return_value=orga_role()))
+        author = NS(id=1, guild_permissions=NS(administrator=True))
+        return NS(guild=guild, author=author, reply=AsyncMock())
+
+    async def run_command(self, ctx, action=""):
+        await AutoRole.dmrole.callback(self.cog, ctx, action)
+
+    async def test_gives_only_to_missing_humans_and_creates_role(self):
+        new, has, bot, pending = human(1), human(2, has=True), human(3, bot=True), human(4, pending=True)
+        ctx = self.context([new, has, bot, pending])
+        await self.run_command(ctx)
+        ctx.guild.create_role.assert_awaited_once()
+        new.add_roles.assert_awaited_once()
+        for m in (has, bot, pending):
+            m.add_roles.assert_not_awaited()
+        self.assertIn("récupérés : 4 | traités : 4", replies(ctx))
+        self.assertIn("Rôles attribués : 1", replies(ctx))
+
+    async def test_refuses_dangerous_or_consent_role(self):
+        for role, wanted in ((orga_role(permissions=8), "DMALL"), (orga_role(assignable=False), "DMALL"),
+                             (None, ROLE.id)):
+            self.cog = AutoRole(Config(auto_role=wanted), self.dir)
+            m = human(1)
+            ctx = self.context([m], roles=[role] if role else [])
+            ctx.guild.get_role = lambda i: ROLE
+            await self.run_command(ctx)
+            m.add_roles.assert_not_awaited()
+            self.assertIn("Je ne distribue pas", replies(ctx))
+
+    async def test_distributed_role_never_counts_as_consent(self):
+        remember_auto_role(self.dir, ROLE.id)
+        m = member(1)
+        ctx = context([m])
+        await call(DmAll(Config(), self.dir), ctx, "salut")
+        m.send.assert_not_awaited()
+        self.assertIn("aucun accord", replies(ctx))
+
+    async def test_errors(self):
+        for error, expected in ((http_error(50013), (1, True)), (http_error(10007, status=404), (2, False))):
+            report = RoleReport()
+            await assign_role(stream([human(1, error=error), human(2, error=error)]), orga_role(), report)
+            self.assertEqual((report.errors, bool(report.stopped)), expected)
+
+    async def test_stop(self):
+        async def hang(*args, **kwargs):
+            await asyncio.sleep(60)
+
+        ctx = self.context([human(1, error=hang)])
+        task = asyncio.create_task(self.run_command(ctx))
+        await asyncio.sleep(0.01)
+        await self.run_command(self.context([]), "stop")
+        await asyncio.wait_for(task, 1)
+        self.assertIn("arrêt demandé", replies(ctx))
+
+    async def test_newcomers_only_when_enabled(self):
+        for enabled, count in ((False, 0), (True, 1)):
+            cog = AutoRole(Config(auto_role_new_members=enabled), self.dir)
+            m = human(1)
+            m.guild = self.context([], roles=[orga_role()]).guild
+            await cog.on_member_join(m)
+            self.assertEqual(m.add_roles.await_count, count)
 
 
 if __name__ == "__main__":
